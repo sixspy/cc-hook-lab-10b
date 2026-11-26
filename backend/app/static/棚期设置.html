@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>棚期设置 · 投递台</title>
+  <link rel="stylesheet" href="/styles.css"/>
+  <script src="/common.js"></script>
+</head>
+<body>
+<header class="顶栏">
+  <div class="牌">投递台</div>
+  <nav>
+    <a href="/">投递台</a>
+    <a href="/端点名册.html">端点名册</a>
+    <a href="/事件队列.html">事件队列</a>
+    <a href="/投递流水.html">投递流水</a>
+    <a href="/死信匣.html">死信匣</a>
+    <a href="/棚期设置.html" class="亮">棚期设置</a>
+    <a href="/签名规.html">签名规</a>
+    <a href="/投递互证.html">投递互证</a>
+    <a href="/事件详情.html">事件详情</a>
+  </nav>
+  <button class="按钮 次" type="button" onclick="fetch('/api/登出',{method:'POST'}).then(()=>location.href='/login')">退出</button>
+</header>
+
+<main class="主区">
+  <header class="页头">
+    <h1>棚期设置</h1>
+    <p>棚期是预先排好的静默时段。窗内只写「静默持有」影子行，不发送、不写失败票、不入死信；窗界外自动恢复可发。</p>
+  </header>
+
+  <section class="卷">
+    <h2>本窗起止与工程形态</h2>
+    <form id="棚期表单">
+      <label>棚期键（同一扇窗请保持 default）</label>
+      <input id="棚期键" name="棚期键" value="default"/>
+
+      <label>本窗起始</label>
+      <input id="起" name="起" type="datetime-local" step="1"/>
+
+      <label>本窗终止</label>
+      <input id="止" name="止" type="datetime-local" step="1"/>
+
+      <label>棚期工程形态（开棚前须择定）</label>
+      <select id="工程形态" name="工程形态">
+        <option value="影子草稿">影子草稿：待投收成影子草稿，发送口拦住持有行</option>
+        <option value="双写归档">双写归档：持有入只读归档轨，发送器只读已解除静默集合</option>
+      </select>
+
+      <label><input id="启用" type="checkbox" style="width:auto;max-width:none"/> 启用本棚期（按起止时间自动判断窗内/窗外）</label>
+      <input id="期望版本" type="hidden" value="0"/>
+
+      <p class="消息" id="消息" role="status"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="按钮" type="submit" id="保存钮">保存棚期起止</button>
+        <button class="按钮" type="button" id="开棚钮">立即开棚</button>
+        <button class="按钮 次" type="button" id="关棚钮">关棚并恢复发送</button>
+        <button class="按钮 次" type="button" id="刷新钮">刷新</button>
+        <button class="按钮 次" type="button" id="夹具钮">灌入棚期正中待投夹具</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="卷">
+    <h2>当前窗界</h2>
+    <div id="当前棚期" class="说明"></div>
+  </section>
+
+  <section class="卷">
+    <h2>静默持有影子/归档行（与失败票分账）</h2>
+    <p class="说明">这里只显示持有轨。投递流水不应出现窗内事件的新失败票，死信匣也不能收这些持有行。</p>
+    <div class="表绕">
+      <table>
+        <thead><tr><th>持有号</th><th>棚期键</th><th>事件号</th><th>端点键</th><th>形态</th><th>状态</th><th>入持有时</th><th>解除时</th></tr></thead>
+        <tbody id="持有表"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="卷" id="归档卷" hidden>
+    <h2>双写归档只读轨</h2>
+    <p class="说明">选择「双写归档」时，同一持有事件另写只读归档；发送器仍只读已解除静默后的可发集合。</p>
+    <div class="表绕">
+      <table>
+        <thead><tr><th>归档号</th><th>棚期键</th><th>事件号</th><th>端点键</th><th>状态</th><th>入归档时</th><th>解除时</th></tr></thead>
+        <tbody id="归档表"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+function isoToInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function inputToISO(v) {
+  if (!v) return '';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toISOString();
+}
+function 棚期Payload() {
+  return {
+    棚期键: document.getElementById('棚期键').value || 'default',
+    起: inputToISO(document.getElementById('起').value),
+    止: inputToISO(document.getElementById('止').value),
+    工程形态: document.getElementById('工程形态').value,
+    启用: document.getElementById('启用').checked,
+    期望版本: Number(document.getElementById('期望版本').value || 0),
+  };
+}
+async function 刷持有() {
+  const key = document.getElementById('棚期键').value || 'default';
+  const data = await 投递台.getJSON('/api/棚期/持有?棚期键=' + encodeURIComponent(key));
+  const tb = document.getElementById('持有表');
+  tb.innerHTML = '';
+  for (const r of data.持有 || []) {
+    const tr = 投递台.行(
+      '<td>'+投递台.安全文本(r.持有号)+'</td>' +
+      '<td>'+投递台.安全文本(r.棚期键)+'</td>' +
+      '<td>'+投递台.安全文本(r.事件号)+'</td>' +
+      '<td>'+投递台.安全文本(r.端点键)+'</td>' +
+      '<td>'+投递台.安全文本(r.形态)+'</td>' +
+      '<td></td><td>'+投递台.安全文本(r.入持有时)+'</td>' +
+      '<td>'+投递台.安全文本(r.解除时 || '')+'</td>'
+    );
+    tr.children[5].appendChild(投递台.徽章(r.状态));
+    tb.appendChild(tr);
+  }
+}
+async function 刷归档() {
+  const key = document.getElementById('棚期键').value || 'default';
+  const data = await 投递台.getJSON('/api/棚期/归档?棚期键=' + encodeURIComponent(key));
+  const tb = document.getElementById('归档表');
+  tb.innerHTML = '';
+  for (const r of data.归档 || []) {
+    const tr = 投递台.行(
+      '<td>'+投递台.安全文本(r.归档号)+'</td>' +
+      '<td>'+投递台.安全文本(r.棚期键)+'</td>' +
+      '<td>'+投递台.安全文本(r.事件号)+'</td>' +
+      '<td>'+投递台.安全文本(r.端点键)+'</td>' +
+      '<td></td><td>'+投递台.安全文本(r.入归档时)+'</td>' +
+      '<td>'+投递台.安全文本(r.解除时 || '')+'</td>'
+    );
+    tr.children[4].appendChild(投递台.徽章(r.状态));
+    tb.appendChild(tr);
+  }
+}
+async function 刷棚期() {
+  const key = document.getElementById('棚期键').value || 'default';
+  const r = await 投递台.getJSON('/api/棚期?棚期键=' + encodeURIComponent(key));
+  document.getElementById('起').value = isoToInput(r.起);
+  document.getElementById('止').value = isoToInput(r.止);
+  document.getElementById('工程形态').value = r.工程形态 || '影子草稿';
+  document.getElementById('启用').checked = !!r.启用;
+  document.getElementById('期望版本').value = r.版本 || 0;
+  document.getElementById('当前棚期').innerHTML =
+    '<p><b>状态：</b>' + 投递台.安全文本(r.状态) +
+    '　<b>判定：</b>' + (r.窗内 ? '静默持有 / 不可发' : '窗外可发') + '</p>' +
+    '<p><b>本窗起始：</b><code id="窗起原文">' + 投递台.安全文本(r.起 || '未设置') + '</code></p>' +
+    '<p><b>本窗终止：</b><code id="窗止原文">' + 投递台.安全文本(r.止 || '未设置') + '</code></p>' +
+    '<p><b>工程形态：</b>' + 投递台.安全文本(r.工程形态) +
+    '　<b>版本：</b>' + 投递台.安全文本(r.版本) +
+    '　<b>当前持有：</b>' + 投递台.安全文本(r.持有数 || 0) + '</p>';
+  const 双写 = (document.getElementById('工程形态').value || '').includes('归档');
+  document.getElementById('归档卷').hidden = !双写;
+  if (双写) await 刷归档();
+  await 刷持有();
+}
+async function 保存(payload, okText) {
+  const msg = document.getElementById('消息');
+  msg.style.color = 'var(--险)';
+  try {
+    const r = await 投递台.postJSON('/api/棚期', payload);
+    document.getElementById('期望版本').value = r.版本 || 0;
+    msg.style.color = 'var(--好)';
+    msg.textContent = okText + '：' + r.状态 + '；本窗起止 ' + r.起 + ' → ' + r.止;
+    await 刷棚期();
+  } catch (e) {
+    msg.style.color = 'var(--险)';
+    msg.textContent = e.message + '（请刷新窗界后基于新版本重试）';
+  }
+}
+document.getElementById('棚期表单').addEventListener('submit', e => {
+  e.preventDefault();
+  保存(棚期Payload(), '已保存棚期');
+});
+document.getElementById('开棚钮').onclick = () => {
+  const p = 棚期Payload(); p.状态 = '开棚'; p.启用 = true;
+  保存(p, '已开棚');
+};
+document.getElementById('关棚钮').onclick = async () => {
+  const key = document.getElementById('棚期键').value || 'default';
+  await 保存({棚期键: key, 状态: '关棚', 启用: false, 期望版本: Number(document.getElementById('期望版本').value || 0)}, '已关棚');
+};
+document.getElementById('刷新钮').onclick = () => 刷棚期().catch(e => { document.getElementById('消息').textContent = e.message; });
+document.getElementById('夹具钮').onclick = async () => {
+  try {
+    const r = await 投递台.postJSON('/api/棚期/复现夹具', {});
+    document.getElementById('消息').style.color = 'var(--好)';
+    document.getElementById('消息').textContent = '已复现：' + r.事件号 + ' 位于棚期正中，状态静默持有';
+    document.getElementById('棚期键').value = r.棚期.棚期键;
+    await 刷棚期();
+  } catch (e) { document.getElementById('消息').textContent = e.message; }
+};
+刷棚期().catch(e => { document.getElementById('消息').textContent = e.message; });
+</script>
+</body>
+</html>

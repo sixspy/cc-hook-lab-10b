@@ -16,6 +16,7 @@
       <a href="/事件队列.html">事件队列</a>
       <a href="/投递流水.html">投递流水</a>
       <a href="/死信匣.html" class="亮">死信匣</a>
+      <a href="/棚期设置.html">棚期设置</a>
       <a href="/签名规.html">签名规</a>
       <a href="/投递互证.html">投递互证</a>
       <a href="/事件详情.html">事件详情</a>
@@ -33,6 +34,7 @@
   <p class="消息" id="消息"></p>
   <button class="按钮" type="button" id="重投钮">死信重投</button>
   <button class="按钮 次" type="button" id="作废钮">作废</button>
+  <p class="说明">棚期内的「静默持有」不是失败票，不会进入此匣；此处仅显示真正达到重试上限的死信。</p>
 </section>
 <section class="卷"><div class="表绕"><table><thead><tr><th>死信号</th><th>事件号</th><th>端点键</th><th>失败次数</th><th>末次原因</th><th>状态</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
@@ -50,7 +52,14 @@ async function 刷表() {
 document.getElementById('重投钮').onclick = async () => {
   try {
     const rep = await 投递台.postJSON('/api/死信/重投', {事件号: document.getElementById('事件号').value});
-    document.getElementById('消息').textContent = JSON.stringify(rep);
+    const msg = document.getElementById('消息');
+    if (rep.状态 === '静默持有') {
+      msg.style.color = '#553c9a';
+      msg.textContent = '当前为棚期静默窗：未发起重投、未新增失败票；原死信账保留，窗关后再重投。';
+    } else {
+      msg.style.color = 'var(--好)';
+      msg.textContent = JSON.stringify(rep);
+    }
     await 刷表();
   } catch (e) { document.getElementById('消息').textContent = e.message; }
 };

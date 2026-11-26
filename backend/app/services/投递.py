@@ -4,7 +4,7 @@ import hmac
 import uuid
 from app.db import 连接
 from app.services.时间 import 此刻
-from app.services import 签名目录
+from app.services import 签名目录, 棚期
 
 
 def _签名(密钥版本: str, 事件号: str, 摘要: str) -> str:
@@ -14,6 +14,15 @@ def _签名(密钥版本: str, 事件号: str, 摘要: str) -> str:
 
 
 def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
+    """发送口总闸：棚期内只返回静默持有，绝不进入尝试/失败/死信写路径。"""
+    with 棚期.锁():
+        held = 棚期.检查投递(事件号)
+        if held is not None:
+            return held
+        return _投递一次_已过棚期闸(事件号, 强制失败)
+
+
+def _投递一次_已过棚期闸(事件号: str, 强制失败: bool = False) -> dict:
     """对事件执行一次签名投递。本地模拟：默认成功；强制失败或端点停用则记失败。"""
     t = 此刻()
     尝试号 = f"TRY-{uuid.uuid4().hex[:10]}"
@@ -48,7 +57,22 @@ def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
             conn.execute("INSERT INTO 操作留痕(时刻,操作,事件号,详情) VALUES (?,?,?,?)",
                          (t, "投递成功", 事件号, 尝试号))
             conn.commit()
-            return {"尝试号": 尝试号, "状态": "成功", "事件状态": "已投递", "签名摘要": sig}
+            return {
+                "尝试号": 尝试号,
+                "attempt_id": 尝试号,
+                "状态": "成功",
+                "status": "delivered",
+                "ok": True,
+                "attempted": True,
+                "failure_recorded": False,
+                "sent": True,
+                "delivered": True,
+                "event_id": 事件号,
+                "事件状态": "已投递",
+                "event_status": "delivered",
+                "签名摘要": sig,
+                "signature": sig,
+            }
         # 失败
         conn.execute(
             "INSERT INTO 投递尝试(尝试号,事件号,端点键,签名摘要,状态,响应码,说明,投递时) VALUES (?,?,?,?,?,?,?,?)",
@@ -70,6 +94,24 @@ def 投递一次(事件号: str, 强制失败: bool = False) -> dict:
         conn.execute("INSERT INTO 操作留痕(时刻,操作,事件号,详情) VALUES (?,?,?,?)",
                      (t, "投递失败", 事件号, f"失败{新失败}/{最大}"))
         conn.commit()
-        return {"尝试号": 尝试号, "状态": "失败", "事件状态": 事件状态, "失败次数": 新失败, "签名摘要": sig}
+        status_en = "dead_letter" if 事件状态 == "死信" else "failed"
+        return {
+            "尝试号": 尝试号,
+            "attempt_id": 尝试号,
+            "状态": "失败",
+            "status": status_en,
+            "ok": False,
+            "attempted": True,
+            "failure_recorded": True,
+            "sent": False,
+            "delivered": False,
+            "event_id": 事件号,
+            "事件状态": 事件状态,
+            "event_status": status_en,
+            "失败次数": 新失败,
+            "failure_count": 新失败,
+            "签名摘要": sig,
+            "signature": sig,
+        }
     finally:
         conn.close()

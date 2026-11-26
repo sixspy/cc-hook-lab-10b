@@ -16,6 +16,7 @@
       <a href="/事件队列.html">事件队列</a>
       <a href="/投递流水.html" class="亮">投递流水</a>
       <a href="/死信匣.html">死信匣</a>
+      <a href="/棚期设置.html">棚期设置</a>
       <a href="/签名规.html">签名规</a>
       <a href="/投递互证.html">投递互证</a>
       <a href="/事件详情.html">事件详情</a>
@@ -34,6 +35,7 @@
   <p class="消息" id="消息"></p>
   <button class="按钮" type="button" id="投递钮">签名投递一次</button>
   <button class="按钮 次" type="button" id="批量钮">批量重试待投</button>
+  <p class="说明" id="棚期提示">棚期窗内点击投递只会得到「静默持有」，不会新增尝试或失败票。</p>
 </section>
 <section class="卷"><div class="表绕"><table><thead><tr><th>尝试号</th><th>事件号</th><th>端点键</th><th>签名摘要</th><th>状态</th><th>响应码</th></tr></thead><tbody id="表"></tbody></table></div></section>
 
@@ -55,13 +57,21 @@ document.getElementById('投递钮').onclick = async () => {
       事件号: document.getElementById('事件号').value,
       强制失败: document.getElementById('强制失败').checked,
     });
-    消息.textContent = JSON.stringify(rep);
+    if (rep.状态 === '静默持有') {
+      消息.style.color = '#553c9a';
+      消息.textContent = '静默持有：本窗 ' + (rep.棚期 && rep.棚期.起) + ' → ' + (rep.棚期 && rep.棚期.止) + '；未发送，也未记失败。';
+    } else {
+      消息.style.color = 'var(--好)';
+      消息.textContent = JSON.stringify(rep);
+    }
     await 刷表();
   } catch (e) { 消息.textContent = e.message; }
 };
 document.getElementById('批量钮').onclick = async () => {
   const rep = await 投递台.postJSON('/api/投递/批量重试', {});
-  document.getElementById('消息').textContent = '批量 '+rep.条数;
+  const 消息 = document.getElementById('消息');
+  消息.style.color = rep.静默持有数 ? '#553c9a' : 'var(--好)';
+  消息.textContent = '实际发送 ' + rep.条数 + ' 条；静默持有跳过 ' + (rep.静默持有数 || 0) + ' 条，持有行未记失败。';
   await 刷表();
 };
 刷表();

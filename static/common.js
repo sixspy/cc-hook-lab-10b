@@ -24,6 +24,10 @@ const 投递台 = {
     span.textContent = 状态 || '—';
     return span;
   },
+  判定徽章(row) {
+    const 判定 = row && (row.发送判定 || (row.状态 === '静默持有' ? '静默持有' : '可发'));
+    return this.徽章(判定);
+  },
   行(html) {
     const tr = document.createElement('tr');
     tr.innerHTML = html;

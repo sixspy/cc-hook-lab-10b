@@ -1,0 +1,19 @@
+{
+  "名称": "棚期正中的待投",
+  "夹具键": "quiet_shed_midwindow_pending",
+  "棚期": {
+    "棚期键": "fixture-quiet-mid",
+    "起偏移分": -10,
+    "止偏移分": 10,
+    "启用": true,
+    "工程形态": "影子草稿"
+  },
+  "事件": [
+    {
+      "事件类型": "invoice.paid",
+      "端点键": "ep-partner",
+      "载荷摘要": "quiet-shed-midwindow-pending",
+      "优先级": "普通"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 from app.db import 连接
-from app.services import 校验
+from app.services import 校验, 棚期
 
 
 def 签名规() -> dict:
@@ -52,9 +52,10 @@ def 概览() -> dict:
 def 事件列表() -> list:
     conn = 连接()
     try:
-        return [dict(r) for r in conn.execute("SELECT * FROM 事件 ORDER BY 入队时 DESC").fetchall()]
+        rows = [dict(r) for r in conn.execute("SELECT * FROM 事件 ORDER BY 入队时 DESC").fetchall()]
     finally:
         conn.close()
+    return 棚期.附加判定(rows)
 
 
 def 事件一条(事件号: str) -> dict | None:
@@ -69,9 +70,14 @@ def 事件一条(事件号: str) -> dict | None:
         ).fetchall()]
         dl = conn.execute("SELECT * FROM 死信 WHERE 事件号=?", (事件号,)).fetchone()
         d["死信"] = dict(dl) if dl else None
-        return d
+        d["attempts"] = d["尝试"]
+        d["dead_letter"] = d["死信"]
     finally:
         conn.close()
+    棚期.附加判定([d])
+    d["attempts"] = d.get("尝试", [])
+    d["dead_letter"] = d.get("死信")
+    return d
 
 
 def 投递列表() -> list:

@@ -63,6 +63,9 @@
   .徽章.待确认 { background: #fef3c7; color: #92400e; }
   .徽章.已投递 { background: #d1fae5; color: var(--好); }
   .徽章.已作废 { background: #fee2e2; color: var(--险); }
+  .徽章.静默持有, .徽章.只读持有 { background: #e9d8fd; color: #553c9a; }
+  .徽章.可发 { background: #d1fae5; color: var(--好); }
+  .徽章.不可发 { background: #e5e7eb; color: #374151; }
   .按钮 {
     background: var(--靛);
     color: #fff;
